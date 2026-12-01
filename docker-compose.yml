@@ -1,0 +1,22 @@
+services:
+
+  central-server:
+    build: .
+    ports:
+     - "8000:80"
+
+  central-server-postgres:
+    image: docker.io/postgres:14-alpine
+    container_name: central-server-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - ${POSTGRES_PORT}:5432
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
