@@ -7,6 +7,11 @@ coherencia del proyecto sin compartir contexto en memoria.
 **Si eres un agente y estás leyendo esto: sigue el protocolo de lectura antes de tocar
 nada, y el protocolo de escritura antes de terminar.**
 
+> **Dónde vive `.agents/`:** en este repositorio público la carpeta no se versiona. El
+> estado y el log viven en un repositorio privado de memoria de agentes y se enlazan
+> localmente con un symlink; `.agents` está en `.gitignore`. En un repositorio privado
+> sí se puede versionar directamente. Ver la sección 9 para enlazarla a mano.
+
 ---
 
 ## 1. Principios
@@ -224,7 +229,9 @@ Máximo una pantalla. Si crece, mueve el detalle a una entrada del log.
 6. **Nunca** dejar dos entradas `accepted` que se contradigan: la nueva debe marcar la
    anterior como `superseded`.
 7. **Un idioma por repositorio.** No mezclar español e inglés en las entradas.
-8. `.agents/` **se versiona en git**. Es documentación, no caché.
+8. `.agents/` **no se versiona en repositorios públicos**: vive en el repo privado de
+   memoria y se enlaza con un symlink. En repositorios privados puede versionarse
+   directamente. Es documentación, no caché.
 
 ---
 
@@ -245,11 +252,15 @@ Máximo una pantalla. Si crece, mueve el detalle a una entrada del log.
 ## 8. Cómo instalar esto en otro repositorio
 
 1. Copiar este archivo como `AGENTS.md` en la raíz del repo.
-2. Crear `.agents/STATE.md` y `.agents/INDEX.md` con las plantillas de la sección 5.
-3. Crear `.agents/TEMPLATE-decision.md` y `.agents/EXAMPLE-decision.md`.
-4. Crear `.agents/<agent-id>/agent.md` para el agente actual.
-5. Hacer commit. A partir de ahí, todo agente que entre debe seguir el protocolo.
-6. Si la herramienta usa otro archivo de instrucciones (`CLAUDE.md`, `.cursor/rules`,
+2. Elegir dónde vive `.agents/`: versionada en el repo (si es privado) o en el repo
+   privado de memoria, enlazada con symlink (si el repo es o será público). En el
+   segundo caso, seguir la sección 9.
+3. Crear `.agents/STATE.md` y `.agents/INDEX.md` con las plantillas de la sección 5.
+4. Crear `.agents/TEMPLATE-decision.md` y `.agents/EXAMPLE-decision.md`.
+5. Crear `.agents/<agent-id>/agent.md` para el agente actual.
+6. Hacer commit. A partir de ahí, todo agente que entre debe seguir el protocolo. En un
+   repo público, `.agents` no entra en ese commit: se versiona en el repo privado.
+7. Si la herramienta usa otro archivo de instrucciones (`CLAUDE.md`, `.cursor/rules`,
    `copilot-instructions.md`), que ese archivo apunte a `AGENTS.md` en lugar de duplicar
    contenido.
 
@@ -258,3 +269,60 @@ Máximo una pantalla. Si crece, mueve el detalle a una entrada del log.
 Cuando `INDEX.md` tenga más de ~100 líneas, conviene generarlo desde el frontmatter con un
 script (`scripts/agents_index.py`) en lugar de mantenerlo a mano. Mientras tanto, el
 append manual es suficiente.
+
+---
+
+## 9. Enlazar `.agents` a mano
+
+Esta sección se ejecuta una vez por máquina y por proyecto, y **no** se automatiza: el
+enlace es local y cada persona decide dónde está su memoria privada. El orden importa,
+porque un `ln -s` sobre una carpeta que ya existe crea el enlace *dentro* de ella.
+
+Si el paso 2 imprime `FALTA`, detente: crea primero la carpeta del proyecto en el repo
+privado (`$MEMORY_ROOT/<proyecto>/.agents`) con la estructura de la sección 2. Los pasos
+3 a 5 se pueden repetir sin daño; solo crean lo que falte.
+
+```bash
+# 1. Variables. Ajusta estas dos rutas (memoria privada y proyecto).
+MEMORY_ROOT="$HOME/Projects/agent-memory"
+PROJECT_DIR="$HOME/Projects/blobstead"
+PROJECT_NAME="$(basename "$PROJECT_DIR")"
+MEMORY_DIR="$MEMORY_ROOT/$PROJECT_NAME/.agents"
+
+# 2. Comprobar que la memoria existe. Si imprime FALTA, detente aquí.
+if [ -d "$MEMORY_DIR" ]; then echo "ok: $MEMORY_DIR"; else echo "FALTA: $MEMORY_DIR" >&2; fi
+
+# 3. Sacar .agents del repo, si estuviera versionado.
+cd "$PROJECT_DIR"
+git ls-files --error-unmatch .agents >/dev/null 2>&1 && git rm -r --cached .agents
+
+# 4. Ignorarlo y crear el symlink (solo si falta y la memoria existe).
+grep -qxF '.agents' .gitignore 2>/dev/null || printf '.agents\n' >> .gitignore
+if [ -e .agents ] && [ ! -L .agents ]; then
+  echo "AVISO: .agents es una carpeta real. Muévela al repo privado y repite." >&2
+fi
+if [ -d "$MEMORY_DIR" ] && [ ! -e .agents ] && [ ! -L .agents ]; then
+  ln -s "$MEMORY_DIR" .agents
+fi
+
+# 5. Verificar: symlink, ignorado y con la memoria dentro.
+ls -ld .agents
+git check-ignore -v .agents 2>/dev/null || echo "AVISO: .agents no está ignorado o no es un repo git" >&2
+ls .agents/STATE.md
+```
+
+Qué debe verse al final:
+
+- `ls -ld .agents` muestra `algo -> .../agent-memory/blobstead/.agents`.
+- `git check-ignore -v .agents` responde con `.gitignore` y la línea `.agents`; si
+  imprime el `AVISO`, la carpeta entraría en el próximo commit y hay que revisar el
+  `.gitignore`.
+- `ls .agents/STATE.md` funciona: el symlink resuelve al `STATE.md` real.
+
+Si el enlace ya existe y hay que rehacerlo, `unlink .agents` primero. Nunca `rm -r`
+sobre el symlink con barra final (`rm -r .agents/`): borraría el contenido del repo
+privado, no el enlace.
+
+Para otro proyecto, repite lo mismo cambiando `PROJECT_DIR` y creando su carpeta dentro
+de la memoria privada (`$MEMORY_ROOT/<proyecto>/.agents`) con la estructura de la
+sección 2.
